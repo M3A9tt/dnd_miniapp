@@ -176,11 +176,18 @@
         const urlParams = new URLSearchParams(window.location.search);
         const rawData = urlParams.get('data');
         let participants = [];
+        let combatChatId = null;
 
         if (rawData) {
             try {
                 // Decode assuming base64 safe url
-                participants = JSON.parse(atob(rawData));
+                const parsed = JSON.parse(atob(rawData));
+                if (parsed.participants) {
+                    participants = parsed.participants;
+                    combatChatId = parsed.combat_chat_id;
+                } else {
+                    participants = parsed; // Legacy fallback
+                }
             } catch (e) {
                 console.error("Error parsing data", e);
                 tg.showAlert("Ошибка чтения данных боя!");
@@ -279,25 +286,11 @@
         }
 
         function updateServer() {
-            // Send data back to bot
-            // We send the 'diff' or just the whole specific action, or the whole list?
-            // Sending the whole list is safer for state sync in this simple 'serverless' model
-
-            // Actually, best practice for WebApp.sendData is sending a final result string.
-            // But we want "live-ish" updates. 
-            // We will send a specific Action object.
-
             tg.sendData(JSON.stringify({
                 action: "bulk_update",
+                combat_chat_id: combatChatId,
                 participants: participants
             }));
-
-            // Note: sendData CLOSES the webapp. This is a limitation for 'live' tools.
-            // If we want it to stay open, we can't use sendData for every click.
-            // We would need an API.
-            // Workaround: We only 'Apply' at the end? 
-            // User requested "all info" and "edit". 
-            // Let's add an "APPLY CHANGES" button at the bottom main view.
         }
 
         render();
