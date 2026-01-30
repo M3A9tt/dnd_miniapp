@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DM Tools</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --card-bg: #2d2d2d;
+            --text-color: #e0e0e0;
+            --accent: #bb86fc;
+            --danger: #cf6679;
+            --success: #03dac6;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 16px;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        h2 {
+            border-bottom: 2px solid var(--accent);
+            padding-bottom: 10px;
+        }
+
+        .participant-card {
+            background: var(--card-bg);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-left: 5px solid transparent;
+        }
+
+        .participant-card.enemy {
+            border-left-color: var(--danger);
+        }
+
+        .participant-card.player {
+            border-left-color: var(--success);
+        }
+
+        .info {
+            flex-grow: 1;
+        }
+
+        .stats {
+            font-size: 0.9em;
+            opacity: 0.8;
+        }
+
+        .actions {
+            display: flex;
+            gap: 5px;
+        }
+
+        button {
+            border: none;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .btn-dmg {
+            background: var(--danger);
+            color: white;
+        }
+
+        .btn-heal {
+            background: var(--success);
+            color: black;
+        }
+
+        .btn-edit {
+            background: var(--accent);
+            color: black;
+        }
+
+        .fab {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--accent);
+            color: black;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 8px;
+            width: 80%;
+        }
+
+        input {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0 15px;
+            background: #444;
+            border: 1px solid #555;
+            color: white;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h2>⚔️ Управление Боем</h2>
+        <div id="participant-list">
+            <!-- Items injected by JS -->
+        </div>
+    </div>
+
+    <button class="fab" onclick="openSpawnModal()">+</button>
+
+    <!-- Spawn/Edit Modal -->
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <h3 id="modal-title">Добавить участника</h3>
+            <input type="hidden" id="edit-id">
+            <label>Имя</label>
+            <input type="text" id="input-name">
+            <div style="display: flex; gap: 10px;">
+                <div><label>HP</label><input type="number" id="input-hp" value="10"></div>
+                <div><label>AC</label><input type="number" id="input-ac" value="10"></div>
+            </div>
+            <label>Инициатива</label>
+            <input type="number" id="input-init" value="10">
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button class="btn-heal" onclick="saveParticipant()">Сохранить</button>
+                <button class="btn-dmg" onclick="closeModal()">Отмена</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+
+        // Parse data from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const rawData = urlParams.get('data');
+        let participants = [];
+
+        if (rawData) {
+            try {
+                // Decode assuming base64 safe url
+                participants = JSON.parse(atob(rawData));
+            } catch (e) {
+                console.error("Error parsing data", e);
+                tg.showAlert("Ошибка чтения данных боя!");
+            }
+        }
+
+        function render() {
+            const list = document.getElementById('participant-list');
+            list.innerHTML = "";
+
+            // Sort by initiative
+            participants.sort((a, b) => b.init - a.init);
+
+            participants.forEach(p => {
+                const card = document.createElement('div');
+                card.className = `participant-card ${p.is_enemy ? 'enemy' : 'player'}`;
+                card.innerHTML = `
+                    <div class="info">
+                        <div style="font-weight: bold; font-size: 1.1em;">${p.name} <span style="font-size:0.8em; color: #888;">(Init: ${p.init})</span></div>
+                        <div class="stats">HP: ${p.hp}/${p.max_hp} | AC: ${p.ac}</div>
+                    </div>
+                    <div class="actions">
+                        <button class="btn-edit" onclick="editParticipant(${p.id})">✏️</button>
+                        <button class="btn-dmg" onclick="quickDamage(${p.id}, 5)">-5</button>
+                    </div>
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        function quickDamage(id, amount) {
+            const p = participants.find(x => x.id === id);
+            if (p) {
+                p.hp -= amount;
+                updateServer();
+                render();
+            }
+        }
+
+        function openSpawnModal() {
+            document.getElementById('modal-title').innerText = "Новый Враг";
+            document.getElementById('edit-id').value = "";
+            document.getElementById('input-name').value = "";
+            document.getElementById('input-hp').value = 10;
+            document.getElementById('input-ac').value = 10;
+            document.getElementById('input-init').value = Math.floor(Math.random() * 20) + 1;
+            document.getElementById('modal').style.display = 'flex';
+        }
+
+        function editParticipant(id) {
+            const p = participants.find(x => x.id === id);
+            if (!p) return;
+            document.getElementById('modal-title').innerText = "Редактировать";
+            document.getElementById('edit-id').value = id;
+            document.getElementById('input-name').value = p.name;
+            document.getElementById('input-hp').value = p.hp;
+            document.getElementById('input-ac').value = p.ac;
+            document.getElementById('input-init').value = p.init;
+            document.getElementById('modal').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('modal').style.display = 'none';
+        }
+
+        function saveParticipant() {
+            const idStr = document.getElementById('edit-id').value;
+            const name = document.getElementById('input-name').value;
+            const hp = parseInt(document.getElementById('input-hp').value);
+            const ac = parseInt(document.getElementById('input-ac').value);
+            const init = parseInt(document.getElementById('input-init').value);
+
+            if (idStr) {
+                // Edit existing
+                const p = participants.find(x => x.id == idStr);
+                if (p) {
+                    p.name = name; p.hp = hp; p.ac = ac; p.init = init;
+                }
+            } else {
+                // Create new
+                participants.push({
+                    id: Date.now(), // Temp ID
+                    name: name,
+                    hp: hp,
+                    max_hp: hp,
+                    ac: ac,
+                    init: init,
+                    is_enemy: true,
+                    is_new: true
+                });
+            }
+
+            closeModal();
+            render();
+            updateServer();
+        }
+
+        function updateServer() {
+            // Send data back to bot
+            // We send the 'diff' or just the whole specific action, or the whole list?
+            // Sending the whole list is safer for state sync in this simple 'serverless' model
+
+            // Actually, best practice for WebApp.sendData is sending a final result string.
+            // But we want "live-ish" updates. 
+            // We will send a specific Action object.
+
+            tg.sendData(JSON.stringify({
+                action: "bulk_update",
+                participants: participants
+            }));
+
+            // Note: sendData CLOSES the webapp. This is a limitation for 'live' tools.
+            // If we want it to stay open, we can't use sendData for every click.
+            // We would need an API.
+            // Workaround: We only 'Apply' at the end? 
+            // User requested "all info" and "edit". 
+            // Let's add an "APPLY CHANGES" button at the bottom main view.
+        }
+
+        render();
+    </script>
+
+    <button
+        style="position:fixed; bottom: 80px; width: calc(100% - 32px); padding: 15px; font-size: 1.2em; background: var(--success); border:none; border-radius: 8px; font-weight: bold; cursor: pointer;"
+        onclick="updateServer()">💾 Применить изменения</button>
+</body>
+
+</html>
